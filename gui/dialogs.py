@@ -121,9 +121,13 @@ class SimulatorDialog(QDialog):
         self.dialog.clearAllSimulationButton.clicked.connect(
             self.clear_all_simulation
         )
-        self.dialog.aboutButton.clicked.connect(self.showAboutDialog)
         self.dialog.manualButton.clicked.connect(self.showManual)
-        self.dialog.supportButton.clicked.connect(self.showSupportDialog)
+        for btn_name in ("aboutButton", "supportButton"):
+            btn = getattr(self.dialog, btn_name, None)
+            if btn is not None:
+                btn.hide()
+                btn.setParent(None)
+                btn.deleteLater()
         self.dialog.useActualCardsCheckbox.toggled.connect(
             self.toggledUseActualCardsCheckbox
         )
@@ -156,17 +160,9 @@ class SimulatorDialog(QDialog):
 
         profile_will_close.remove(self.close)
 
-    def showAboutDialog(self):
-        aboutDialog = AboutDialog(self)
-        aboutDialog.exec()
-
     def showManual(self):
         manual = ManualDialog(self)
         manual.exec()
-
-    def showSupportDialog(self):
-        supportDialog = SupportDialog(parent=self)
-        supportDialog.exec()
 
     def _onClose(self):
         saveGeom(self, "simulatorDialog")
@@ -797,23 +793,6 @@ class SimulatorProgressDialog(QProgressDialog):
         self.setValue(self.maximum())
 
 
-class AboutDialog(QDialog):
-    def __init__(self, parent):
-        QDialog.__init__(self, parent)
-        self.dialog = about_dialog.Ui_about_dialog()
-        self.dialog.setupUi(self)
-        self._setVersionText()
-        self.dialog.closeButton.clicked.connect(self.close)
-
-    def _setVersionText(self):
-        html = self.dialog.textBrowser.toHtml()
-        html = html.replace("%VERSION%", __version__)
-        self.dialog.textBrowser.setHtml(html)
-
-    def close(self):
-        self.reject()
-
-
 class ManualDialog(QDialog):
     def __init__(self, parent):
         QDialog.__init__(self, parent)
@@ -824,24 +803,6 @@ class ManualDialog(QDialog):
     def close(self):
         self.reject()
 
-
-class SupportDialog(QDialog):
-
-    _giovanni_link = "https://www.ko-fi.com/giovannihenriksen"
-    _glutanimate_link = "https://www.patreon.com/glutanimate"
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.dialog = support_dialog.Ui_support_dialog()
-        self.dialog.setupUi(self)
-        self.dialog.giovanniButton.clicked.connect(self.onGiovanni)
-        self.dialog.glutanimateButton.clicked.connect(self.onGlutanimate)
-
-    def onGiovanni(self):
-        openLink(self._giovanni_link)
-
-    def onGlutanimate(self):
-        openLink(self._glutanimate_link)
 
 class ConfirmClearAllDialog(QDialog):
     def __init__(self, parent):

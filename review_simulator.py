@@ -70,111 +70,87 @@ class ReviewSimulator:
         self.dateArray: DATE_ARRAY_TYPE = date_array
         self.daysToSimulate: int = days_to_simulate
         self.newCardsPerDay: int = new_cards_per_day
-        self.intervalModifier: int = interval_modifier
+        self.intervalModifier: float = interval_modifier
         self.maxReviewsPerDay: int = max_reviews_per_day
         self.learningSteps: List[float] = learning_steps
         self.lapseSteps: List[float] = lapse_steps
         self.graduatingInterval: int = graduating_interval
-        self.newLapseInterval: int = new_lapse_interval
+        self.newLapseInterval: float = new_lapse_interval
         self.maxInterval: int = max_interval
+        self.percentagesCorrectForLearningSteps: List[int] = (
+            percentages_correct_for_learning_steps
+        )
+        self.percentagesCorrectForLapseSteps: List[int] = (
+            percentages_correct_for_lapse_steps
+        )
+        self.percentageGoodYoung: int = percentage_good_young
+        self.percentageGoodMature: int = percentage_good_mature
+        self.percentageHardReview: int = percentage_hard_review
+        self.percentageEasyReview: int = percentage_easy_review
         self.schedulerVersion: int = scheduler_version
         self.totalNumberOfCards: int = total_number_of_cards
         self.currentNumberMatureCards: int = current_number_mature_cards
         self.secondsPerReview: float = seconds_per_review
-        self._percentage_hard: Dict[CARD_STATES_TYPE, Union[int, List[int]]] = {
-            CARD_STATE_NEW: 0,
-            CARD_STATE_LEARNING: 0,
-            CARD_STATE_RELEARN: 0,
-            CARD_STATE_YOUNG: percentage_hard_review,
-            CARD_STATE_MATURE: percentage_hard_review,
-        }
-
-        self._percentage_good: Dict[CARD_STATES_TYPE, Union[int, List[int]]] = {
-            CARD_STATE_NEW: percentages_correct_for_learning_steps,
-            CARD_STATE_LEARNING: percentages_correct_for_learning_steps,
-            CARD_STATE_RELEARN: percentages_correct_for_lapse_steps,
-            CARD_STATE_YOUNG: percentage_good_young,
-            CARD_STATE_MATURE: percentage_good_mature,
-        }
-
-        self._percentage_easy: Dict[CARD_STATES_TYPE, Union[int, List[int]]] = {
-            CARD_STATE_NEW: 0,
-            CARD_STATE_LEARNING: 0,
-            CARD_STATE_RELEARN: 0,
-            CARD_STATE_YOUNG: percentage_easy_review,
-            CARD_STATE_MATURE: percentage_easy_review,
-        }
 
     def reviewAnswer(self, state: CARD_STATES_TYPE, step: int) -> REVIEW_ANSWER:
-
-        randNumber = randint(1, 100)
-        percentage_hard = self._percentage_hard[state]
-        if isinstance(percentage_hard, (list, tuple)):
-            percentage_right = percentage_hard[step]
-        percentage_good = self._percentage_good[state]
-        if isinstance(percentage_good, (list, tuple)):
-            percentage_good = percentage_good[step]
-        percentage_easy = self._percentage_easy[state]
-        if isinstance(percentage_easy, (list, tuple)):
-            percentage_easy = percentage_easy[step]
-        percentage_incorrect = 100 - percentage_hard - percentage_good - percentage_easy
-        if percentage_incorrect < 0:
+        roll = randint(1, 100)
+        if state == CARD_STATE_NEW:
             return (
-                -1
-            )  # percentage hard + percentage good + percentage easy was more than 100. Returning -1 on every review
-        all_percentages = [
-            percentage_incorrect,
-            percentage_hard,
-            percentage_good,
-            percentage_easy,
-        ]
-        percentageSum = 0
-        for index, percentage in enumerate(all_percentages):
-            percentageSum += percentage
-            if percentageSum >= randNumber:
-                return index
-        return -1
+                ANSWER_GOOD
+                if roll <= self.percentagesCorrectForLearningSteps[0]
+                else ANSWER_WRONG
+            )
+        elif state == CARD_STATE_LEARNING:
+            idx = max(0, min(step, len(self.percentagesCorrectForLearningSteps) - 1))
+            return (
+                ANSWER_GOOD
+                if roll <= self.percentagesCorrectForLearningSteps[idx]
+                else ANSWER_WRONG
+            )
+        elif state == CARD_STATE_RELEARN:
+            idx = max(0, min(step, len(self.percentagesCorrectForLapseSteps) - 1))
+            return (
+                ANSWER_GOOD
+                if roll <= self.percentagesCorrectForLapseSteps[idx]
+                else ANSWER_WRONG
+            )
+        elif state == CARD_STATE_YOUNG or state == CARD_STATE_MATURE:
+            pct_good = (
+                self.percentageGoodYoung
+                if state == CARD_STATE_YOUNG
+                else self.percentageGoodMature
+            )
+            if roll <= pct_good:
+                return ANSWER_GOOD
+            elif roll <= pct_good + self.percentageHardReview:
+                return ANSWER_HARD
+            elif roll <= pct_good + self.percentageHardReview + self.percentageEasyReview:
+                return ANSWER_EASY
+            return ANSWER_WRONG
+        raise ValueError(f"Unsupported card state: {state}")
 
     def nextRevInterval(
-        self,
-        current_interval: int,
-        delay: int,
-        ease_factor: int,
-        review_answer: REVIEW_ANSWER,
+        self, ivl: int, delay: int, ease: float, answer: REVIEW_ANSWER
     ) -> int:
-        if self.schedulerVersion == 1:
-            baseHardInterval = (current_interval + delay // 4) * 1.2
-            # Hard factor is 1.2 by default in all simulations and can't be changed.
-            # The user may have different actual settings.
-        else:
-            baseHardInterval = current_interval * 1.2
-        constrainedHardInterval = max(
-            baseHardInterval * self.intervalModifier, current_interval + 1
-        )
-        baseGoodInterval = (current_interval + delay // 2) * (ease_factor / 100)
-        constrainedGoodInterval = max(
-            baseGoodInterval * self.intervalModifier, constrainedHardInterval + 1
-        )
-        baseEasyInterval = (current_interval + delay) * ease_factor * 1.5
-        # Hard factor is 1.5 by default in all simulations and can't be changed.
-        # The user may have different actual settings.
-        constrainedEasyInterval = max(
-            baseEasyInterval * self.intervalModifier, constrainedGoodInterval + 1
-        )
-        if review_answer == ANSWER_HARD:
-            return int(min(constrainedHardInterval, self.maxInterval))
-        elif review_answer == ANSWER_GOOD:
-            return int(min(constrainedGoodInterval, self.maxInterval))
-        elif review_answer == ANSWER_EASY:
-            return int(min(constrainedEasyInterval, self.maxInterval))
+        if answer == ANSWER_HARD:
+            if self.schedulerVersion == 1:
+                return int((ivl + delay / 4) * 1.2 * self.intervalModifier)
+            return int(ivl * 1.2 * self.intervalModifier)
+        elif answer == ANSWER_GOOD:
+            return int((ivl + delay / 2) * (ease / 100) * self.intervalModifier)
+        elif answer == ANSWER_EASY:
+            return int((ivl + delay) * (ease / 100) * self.intervalModifier * 1.3)
+        raise ValueError(f"Unsupported review answer: {answer}")
 
     def adjustedIvl(
-        self, state: CARD_STATES_TYPE, current_day: int, ideal_interval: int
-    ):
+        self, state: CARD_STATES_TYPE, day_index: int, ideal_interval: int
+    ) -> int:
         # This function is blank for now, but can be used to apply additional review schedules (load balancer, free weekend, etc)
         return ideal_interval
 
-    def simulate(self, controller=None) -> Optional[List[Dict[str, Union[str, int]]]]:
+
+
+    def simulate(self, controller=None) -> Dict[str, Union[str, int, float]]:
         dayIndex = 0
 
         matureDeltas: List[int] = []
@@ -397,21 +373,16 @@ class ReviewSimulator:
             {
                 "x": (today + timedelta(days=index)).isoformat(),
                 "y": reviews,
-                "count": reviews,
-                "timeMinutes": round(reviews * self.secondsPerReview / 60.0, 2),
                 "dayNumber": (index + 1),
-                "accumulate": accumulate,
-                "accumulateTimeMinutes": round(
-                    accumulate * self.secondsPerReview / 60.0, 2
-                ),
-                "average": accumulate / (index + 1),
-                "averageTimeMinutes": round(
-                    (accumulate * self.secondsPerReview / 60.0) / (index + 1), 2
-                ),
+                "accumulate": accum,
+                "average": accum / (index + 1),
                 "totalNumberOfCards": self.totalNumberOfCards,
                 "matureCount": matureCount,
+                "timeMinutes": (reviews * self.secondsPerReview) / 60.0,
+                "accumulateTimeMinutes": (accum * self.secondsPerReview) / 60.0,
+                "averageTimeMinutes": ((accum / (index + 1)) * self.secondsPerReview) / 60.0,
             }
-            for index, (reviews, accumulate, matureCount) in enumerate(
+            for index, (reviews, accum, matureCount) in enumerate(
                 zip(totalCardsPerDay, accumulate(totalCardsPerDay), accumulate(matureDeltas))
             )
-        ]  # Returns the number of reviews and expected time for each day
+        ]  # Returns the number of reviews for each day
