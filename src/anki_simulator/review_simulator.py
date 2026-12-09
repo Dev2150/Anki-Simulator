@@ -65,6 +65,7 @@ class ReviewSimulator:
         scheduler_version: int,
         total_number_of_cards: int,
         current_number_mature_cards: int,
+        seconds_per_review: float = 10.0,
     ):
         self.dateArray: DATE_ARRAY_TYPE = date_array
         self.daysToSimulate: int = days_to_simulate
@@ -79,6 +80,7 @@ class ReviewSimulator:
         self.schedulerVersion: int = scheduler_version
         self.totalNumberOfCards: int = total_number_of_cards
         self.currentNumberMatureCards: int = current_number_mature_cards
+        self.secondsPerReview: float = seconds_per_review
         self._percentage_hard: Dict[CARD_STATES_TYPE, Union[int, List[int]]] = {
             CARD_STATE_NEW: 0,
             CARD_STATE_LEARNING: 0,
@@ -395,13 +397,21 @@ class ReviewSimulator:
             {
                 "x": (today + timedelta(days=index)).isoformat(),
                 "y": reviews,
+                "count": reviews,
+                "timeMinutes": round(reviews * self.secondsPerReview / 60.0, 2),
                 "dayNumber": (index + 1),
                 "accumulate": accumulate,
-                "average": accumulate/(index+1),
+                "accumulateTimeMinutes": round(
+                    accumulate * self.secondsPerReview / 60.0, 2
+                ),
+                "average": accumulate / (index + 1),
+                "averageTimeMinutes": round(
+                    (accumulate * self.secondsPerReview / 60.0) / (index + 1), 2
+                ),
                 "totalNumberOfCards": self.totalNumberOfCards,
-                "matureCount": matureCount
+                "matureCount": matureCount,
             }
             for index, (reviews, accumulate, matureCount) in enumerate(
                 zip(totalCardsPerDay, accumulate(totalCardsPerDay), accumulate(matureDeltas))
             )
-        ]  # Returns the number of reviews for each day
+        ]  # Returns the number of reviews and expected time for each day

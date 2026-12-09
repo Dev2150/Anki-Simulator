@@ -30,7 +30,9 @@ from aqt.qt import (
     pyqtSlot,
     Qt,
     QApplication,
+    QCheckBox,
     QDialog,
+    QDoubleSpinBox,
     QProgressDialog,
     QDialogButtonBox,
     QVBoxLayout,
@@ -105,6 +107,7 @@ class SimulatorDialog(QDialog):
         self.dialog.setupUi(self)
         self._setupHooks()
         self.setupGraph()
+        self.setupTimeControls()
         self.deckChooser = aqt.deckchooser.DeckChooser(self.mw, self.dialog.deckChooser)
         if deck_id is not None:
             self.deckChooser.selected_deck_id = deck_id
@@ -245,7 +248,8 @@ class SimulatorDialog(QDialog):
                                 WHEN type = 3 THEN 4 
                                 ELSE 5 
                               END ) AS adjustedType, 
-                            lastivl 
+                            lastivl,
+                            time
                      FROM   revlog 
                      WHERE  cid IN (SELECT cards.id 
                                     FROM   cards 
@@ -264,7 +268,9 @@ class SimulatorDialog(QDialog):
                    Sum(adjustedease = 2) AS hardCount, 
                    Sum(adjustedease = 3) AS correctCount, 
                    Sum(adjustedease = 4) AS easyCount, 
-                   Count(*)              AS totalCount 
+                   Count(*)              AS totalCount,
+                   Sum(CASE WHEN time > 0 THEN time ELSE 0 END) AS totalTimeMs,
+                   Sum(CASE WHEN time > 0 THEN 1 ELSE 0 END)    AS timeCount
             FROM   logs 
             GROUP  BY adjustedtype, 
                       adjustedlastivl 
@@ -282,6 +288,7 @@ class SimulatorDialog(QDialog):
         }
         percentageCorrectYoungCards = (90, None, 0, 0)
         percentageCorrectMatureCards = (90, None, 0, 0)
+        typeTimeTotals = {0: [0, 0], 1: [0, 0], 2: [0, 0], 3: [0, 0]}
 
         for (
             type,
@@ -291,7 +298,12 @@ class SimulatorDialog(QDialog):
             correctCount,
             easyCount,
             totalCount,
+            totalTimeMs,
+            timeCount,
         ) in stats:
+            if type in typeTimeTotals:
+                typeTimeTotals[type][0] += totalTimeMs or 0
+                typeTimeTotals[type][1] += timeCount or 0
             if totalCount > 0:
                 included = hardCount / 2 + correctCount + easyCount
                 percentage = included / totalCount
@@ -413,6 +425,29 @@ class SimulatorDialog(QDialog):
                     "}/{})".format(lapseStep, round(included), total)
                 )
         self.dialog.percentCorrectLapseTextfield.setToolTip(lapseStepsToolTip)
+
+        totalTimeMsAll = sum(v[0] for v in typeTimeTotals.values())
+        totalTimeCountAll = sum(v[1] for v in typeTimeTotals.values())
+        if totalTimeCountAll > 0:
+            avgSeconds = max(
+                round((totalTimeMsAll / totalTimeCountAll) / 1000.0, 1), 0.1
+            )
+            self.avgTimePerReviewSpinbox.setValue(avgSeconds)
+            typeNames = {0: "Learning", 1: "Lapse", 2: "Young", 3: "Mature"}
+            breakdown = [
+                f"- {name}: {(typeTimeTotals[t][0] / typeTimeTotals[t][1]) / 1000.0:.1f} s ({typeTimeTotals[t][1]} reviews)"
+                for t, name in typeNames.items()
+                if typeTimeTotals[t][1] > 0
+            ]
+            timeToolTip = (
+                    f"Average review time: {avgSeconds:.1f} s ({totalTimeCountAll} reviews)"
+                    + ("\n" + "\n".join(breakdown) if breakdown else "")
+            )
+        else:
+            avgSeconds = 10.0
+            self.avgTimePerReviewSpinbox.setValue(avgSeconds)
+            timeToolTip = "Not enough data to estimate average review time (0 reviews). Using default: 10.0 s"
+        self.avgTimePerReviewSpinbox.setToolTip(timeToolTip)
 
         youngCardsMean = percentageCorrectYoungCards[0]
         youngCardsMarginOfError = percentageCorrectYoungCards[1]
@@ -563,6 +598,8 @@ class SimulatorDialog(QDialog):
         else:
             raise NotImplementedError
 
+        secondsPerReview = float(self.avgTimePerReviewSpinbox.value())
+
         sim = self._review_simulator(
             dateArray,
             daysToSimulate,
@@ -582,7 +619,8 @@ class SimulatorDialog(QDialog):
             0,  # Percentage easy is set to 0
             self.schedVersion,
             totalNumberOfCards,
-            numberOfMatureCards
+            numberOfMatureCards,
+            secondsPerReview,
         )
 
         thread = SimulatorThread(sim, parent=self)
@@ -600,7 +638,7 @@ class SimulatorDialog(QDialog):
         self._thread.start()
         self._progress.exec()
 
-    def _on_simulation_done(self, data: List[Dict[str, Union[str, int]]]):
+    def _on_simulation_done(self, data: List[Dict[str, Union[str, int, float]]]):
         self.__gc_qobjects()
 
         self.numberOfSimulations += 1
@@ -677,6 +715,40 @@ class SimulatorDialog(QDialog):
     def toggledGenerateAdditionalCardsCheckbox(self):
         if not self.dialog.simulateAdditionalNewCardsCheckbox.isChecked():
             self.dialog.useActualCardsCheckbox.setChecked(True)
+
+    def setupTimeControls(self):
+        self.avgTimePerReviewLabel = QLabel(
+            "Avg. time per review", self.dialog.widget
+        )
+        self.avgTimePerReviewSpinbox = QDoubleSpinBox(self.dialog.widget)
+        self.avgTimePerReviewSpinbox.setDecimals(1)
+        self.avgTimePerReviewSpinbox.setMinimum(0.1)
+        self.avgTimePerReviewSpinbox.setMaximum(300.0)
+        self.avgTimePerReviewSpinbox.setSingleStep(1.0)
+        self.avgTimePerReviewSpinbox.setSuffix(" s")
+        self.avgTimePerReviewSpinbox.setValue(10.0)
+        self.avgTimePerReviewSpinbox.setMaximumWidth(80)
+
+        self.dialog.gridLayout_4.addWidget(self.avgTimePerReviewLabel, 5, 5, 1, 1)
+        self.dialog.gridLayout_4.addWidget(self.avgTimePerReviewSpinbox, 5, 6, 1, 1)
+
+        self.showExpectedTimeCheckbox = QCheckBox(
+            "Show expected time (minutes)", self.dialog.buttons
+        )
+        self.showExpectedTimeCheckbox.setChecked(False)
+        self.showExpectedTimeCheckbox.toggled.connect(
+            self.toggledShowExpectedTimeCheckbox
+        )
+
+        clear_idx = self.dialog.horizontalLayout_2.indexOf(
+            self.dialog.clearLastSimulationButton
+        )
+        self.dialog.horizontalLayout_2.insertWidget(
+            clear_idx, self.showExpectedTimeCheckbox
+        )
+
+    def toggledShowExpectedTimeCheckbox(self, checked: bool):
+        self.dialog.simulationGraph.setShowExpectedTime(checked)
 
 
 class SimulatorThread(QThread):

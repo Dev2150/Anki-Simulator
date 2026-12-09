@@ -20,9 +20,26 @@ along with this program.  If not, see https://www.gnu.org/licenses/.
 
 let chart;
 let ctx;
+let showExpectedTime = false;
 
-function initializeChart(isNightMode = False) {
+function formatMinutes(minutes) {
+  if (minutes < 60) {
+    return Math.round(minutes * 10) / 10 + " min";
+  }
+  let totalRoundedMinutes = Math.round(minutes);
+  let hours = Math.floor(totalRoundedMinutes / 60);
+  let mins = totalRoundedMinutes % 60;
+  return (
+    hours +
+    "h " +
+    mins +
+    "m (" +
+    Math.round(minutes * 10) / 10 +
+    " min)"
+  );
+}
 
+function initializeChart(isNightMode = false) {
   if (isNightMode) {
     Chart.defaults.global.defaultFontColor = "white";
     Chart.defaults.scale.gridLines.color = "rgba(255, 255, 255, 0.2)";
@@ -43,16 +60,68 @@ function initializeChart(isNightMode = False) {
         mode: "nearest",
         intersect: false,
         callbacks: {
-            afterLabel: function(tooltipItem, data) {
-               var datasetData = data.datasets[tooltipItem.datasetIndex].data
-               var dayIndex = tooltipItem.index
-               var dayData = datasetData[dayIndex]
-               return 'Day: ' + dayData.dayNumber
-               + '\nTotal repetitions until this day: ' + dayData.accumulate
-               + '\nAverage number of repetitions until this day: ' + Math.round(dayData.average)
-               + '\nAmount of cards mature (interval higher than 21 days): ' + dayData.matureCount + '/' + dayData.totalNumberOfCards + ' (' + Math.round(100 * dayData.matureCount / dayData.totalNumberOfCards) + '%)';
+          label: function(tooltipItem, data) {
+            var dataset = data.datasets[tooltipItem.datasetIndex];
+            var datasetLabel = dataset.label || "";
+            var dayData = dataset.data[tooltipItem.index];
+            var prefix = datasetLabel ? datasetLabel + ": " : "";
+            if (showExpectedTime) {
+              return (
+                prefix +
+                formatMinutes(dayData.timeMinutes) +
+                " (" +
+                dayData.count +
+                " repetitions)"
+              );
             }
-         }
+            return prefix + dayData.count;
+          },
+          afterLabel: function(tooltipItem, data) {
+            var datasetData = data.datasets[tooltipItem.datasetIndex].data;
+            var dayIndex = tooltipItem.index;
+            var dayData = datasetData[dayIndex];
+            var maturePct =
+              dayData.totalNumberOfCards > 0
+                ? Math.round(
+                    (100 * dayData.matureCount) / dayData.totalNumberOfCards
+                  )
+                : 0;
+            if (showExpectedTime) {
+              return (
+                "Day: " +
+                dayData.dayNumber +
+                "\nTotal expected time until this day: " +
+                formatMinutes(dayData.accumulateTimeMinutes) +
+                "\nAverage expected time per day until this day: " +
+                formatMinutes(dayData.averageTimeMinutes) +
+                "\nTotal repetitions until this day: " +
+                dayData.accumulate +
+                "\nAmount of cards mature (interval higher than 21 days): " +
+                dayData.matureCount +
+                "/" +
+                dayData.totalNumberOfCards +
+                " (" +
+                maturePct +
+                "%)"
+              );
+            }
+            return (
+              "Day: " +
+              dayData.dayNumber +
+              "\nTotal repetitions until this day: " +
+              dayData.accumulate +
+              "\nAverage number of repetitions until this day: " +
+              Math.round(dayData.average) +
+              "\nAmount of cards mature (interval higher than 21 days): " +
+              dayData.matureCount +
+              "/" +
+              dayData.totalNumberOfCards +
+              " (" +
+              maturePct +
+              "%)"
+            );
+          }
+        }
       },
       hover: {
         mode: "nearest",
@@ -104,19 +173,42 @@ function newDataSet(dataAsJSON) {
     "rgb(201, 203, 207)"
   ];
   let color = chartColors[chart.data.datasets.length % chartColors.length];
-  let parsedData = JSON.parse(dataAsJSON)
-  let label = parsedData[0]
-  let data = parsedData[1]
+  let parsedData = JSON.parse(dataAsJSON);
+  let label = parsedData[0];
+  let data = parsedData[1].map(function(point) {
+    let copy = Object.assign({}, point);
+    if (copy.count === undefined) {
+      copy.count = copy.y;
+    }
+    copy.y = showExpectedTime ? copy.timeMinutes : copy.count;
+    return copy;
+  });
   let newDataset = {
     label: label,
     backgroundColor: color,
     borderColor: color,
     data: data,
     fill: false,
-    pointRadius: ((parsedData.length > 1) ? 0 : 4),
+    pointRadius: parsedData.length > 1 ? 0 : 4,
     pointHoverRadius: 4
   };
   chart.data.datasets.push(newDataset);
+  chart.update();
+}
+
+function setShowExpectedTime(enabled) {
+  showExpectedTime = !!enabled;
+  chart.options.scales.yAxes[0].scaleLabel.labelString = showExpectedTime
+    ? "Expected time (minutes)"
+    : "Number of repetitions";
+  chart.options.scales.yAxes[0].ticks.precision = showExpectedTime
+    ? undefined
+    : 0;
+  chart.data.datasets.forEach(function(dataset) {
+    dataset.data.forEach(function(point) {
+      point.y = showExpectedTime ? point.timeMinutes : point.count;
+    });
+  });
   chart.update();
 }
 

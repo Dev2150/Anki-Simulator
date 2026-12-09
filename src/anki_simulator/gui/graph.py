@@ -64,7 +64,7 @@ class GraphWebView(AnkiWebView):
 
         QWebEngineView.setHtml(self, html, baseUrl=base_url)
 
-    def addDataSet(self, label: str, data_set: List[Dict[str, Union[str, int]]]):
+    def addDataSet(self, label: str, data_set: List[Dict[str, Union[str, int, float]]]):
         self._runJavascript(
             "newDataSet({})".format(json.dumps(json.dumps([label, data_set])))
         )
@@ -82,3 +82,6 @@ class GraphWebView(AnkiWebView):
 
     def _isLegacyQt(self):
         return (qtmajor >= 5 and qtminor < 10)
+
+    def setShowExpectedTime(self, enabled: bool):
+        self._runJavascript(f"setShowExpectedTime({json.dumps(enabled)})")
