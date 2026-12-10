@@ -90,13 +90,13 @@ function initializeChart(isNightMode = false) {
               return (
                 "Day: " +
                 dayData.dayNumber +
-                "\nTotal expected time until this day: " +
+                "\nTotal time expected so far: " +
                 formatMinutes(dayData.accumulateTimeMinutes) +
-                "\nAverage expected time per day until this day: " +
+                "\nAverage time/day expected so far: " +
                 formatMinutes(dayData.averageTimeMinutes) +
-                "\nTotal repetitions until this day: " +
+                "\nTotal repetitions so far: " +
                 dayData.accumulate +
-                "\nAmount of cards mature (interval higher than 21 days): " +
+                "\nMature cards (interval>21d): " +
                 dayData.matureCount +
                 "/" +
                 dayData.totalNumberOfCards +
@@ -108,11 +108,11 @@ function initializeChart(isNightMode = false) {
             return (
               "Day: " +
               dayData.dayNumber +
-              "\nTotal repetitions until this day: " +
+              "\nTotal repetitions so far: " +
               dayData.accumulate +
-              "\nAverage number of repetitions until this day: " +
+              "\nAverage repetitions so far: " +
               Math.round(dayData.average) +
-              "\nAmount of cards mature (interval higher than 21 days): " +
+              "\nMature cards (interval > 21d): " +
               dayData.matureCount +
               "/" +
               dayData.totalNumberOfCards +
