@@ -26,6 +26,7 @@ from aqt.qt import (
     QEventLoop,
     QSize,
     QThread,
+    QTimer,
     pyqtSignal,
     pyqtSlot,
     Qt,
@@ -149,6 +150,7 @@ class SimulatorDialog(QDialog):
 
         self._thread = None
         self._progress = None
+        self._initial_simulation_started = False
 
     def _setupHooks(self):
         from aqt.gui_hooks import profile_will_close
@@ -731,7 +733,7 @@ class SimulatorDialog(QDialog):
         self.showExpectedTimeCheckbox = QCheckBox(
             "Show expected time (minutes)", self.dialog.buttons
         )
-        self.showExpectedTimeCheckbox.setChecked(False)
+        self.showExpectedTimeCheckbox.setChecked(True)
         self.showExpectedTimeCheckbox.toggled.connect(
             self.toggledShowExpectedTimeCheckbox
         )
@@ -745,6 +747,16 @@ class SimulatorDialog(QDialog):
 
     def toggledShowExpectedTimeCheckbox(self, checked: bool):
         self.dialog.simulationGraph.setShowExpectedTime(checked)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if not self._initial_simulation_started:
+            self._initial_simulation_started = True
+            QTimer.singleShot(0, self._run_initial_simulation)
+
+    def _run_initial_simulation(self):
+        if self.isVisible():
+            self.simulate()
 
 
 class SimulatorThread(QThread):

@@ -20,7 +20,7 @@ along with this program.  If not, see https://www.gnu.org/licenses/.
 
 let chart;
 let ctx;
-let showExpectedTime = false;
+let showExpectedTime = true;
 
 function formatMinutes(minutes) {
   if (minutes < 60) {
@@ -86,6 +86,12 @@ function initializeChart(isNightMode = false) {
                     (100 * dayData.matureCount) / dayData.totalNumberOfCards
                   )
                 : 0;
+            var newCardsAdded =
+              dayData.newCardsAdded !== undefined ? dayData.newCardsAdded : 0;
+            var accumulateNewCards =
+              dayData.accumulateNewCards !== undefined
+                ? dayData.accumulateNewCards
+                : 0;
             if (showExpectedTime) {
               return (
                 "Day: " +
@@ -94,8 +100,11 @@ function initializeChart(isNightMode = false) {
                 formatMinutes(dayData.accumulateTimeMinutes) +
                 "\nAverage time/day expected so far: " +
                 formatMinutes(dayData.averageTimeMinutes) +
-                "\nTotal repetitions so far: " +
+                "\nΣ repetitions so far: " +
                 dayData.accumulate +
+                "\nNew cards added: " +
+                newCardsAdded +
+                " (" + accumulateNewCards +  " so far)" +
                 "\nMature cards (interval>21d): " +
                 dayData.matureCount +
                 "/" +
@@ -112,6 +121,11 @@ function initializeChart(isNightMode = false) {
               dayData.accumulate +
               "\nAverage repetitions so far: " +
               Math.round(dayData.average) +
+              "\nNew cards added: " +
+              newCardsAdded +
+              " (Total so far: " +
+              accumulateNewCards +
+              ")" +
               "\nMature cards (interval > 21d): " +
               dayData.matureCount +
               "/" +
@@ -147,11 +161,13 @@ function initializeChart(isNightMode = false) {
             ticks: {
               fontSize: 14,
               beginAtZero: true,
-              precision: 0
+              precision: showExpectedTime ? undefined : 0
             },
             scaleLabel: {
               display: true,
-              labelString: "Number of repetitions",
+              labelString: showExpectedTime
+                ? "Expected time (minutes)"
+                : "Number of repetitions",
               fontSize: 16,
               padding: 12
             }

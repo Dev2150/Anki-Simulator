@@ -154,6 +154,7 @@ class ReviewSimulator:
         dayIndex = 0
 
         matureDeltas: List[int] = []
+        newCardsPerDayCount: List[int] = []
 
         while dayIndex < len(self.dateArray):
 
@@ -167,6 +168,7 @@ class ReviewSimulator:
             # the current day:
             removeList = []
             matureDeltas.append(0)
+            newCardsPerDayCount.append(0)
 
             while reviewNumber < len(self.dateArray[dayIndex]):
                 if controller and controller.do_cancel:
@@ -189,6 +191,9 @@ class ReviewSimulator:
                         reviewNumber += 1
                         continue
                     idsDoneToday.append(card.id)
+
+                if original_state == CARD_STATE_NEW:
+                    newCardsPerDayCount[dayIndex] += 1
 
                 review_answer = self.reviewAnswer(card.state, card.step)
                 if card.state == CARD_STATE_NEW:
@@ -378,11 +383,19 @@ class ReviewSimulator:
                 "average": accum / (index + 1),
                 "totalNumberOfCards": self.totalNumberOfCards,
                 "matureCount": matureCount,
+                "newCardsAdded": newCardsAdded,
+                "accumulateNewCards": accumNewCards,
                 "timeMinutes": (reviews * self.secondsPerReview) / 60.0,
                 "accumulateTimeMinutes": (accum * self.secondsPerReview) / 60.0,
                 "averageTimeMinutes": ((accum / (index + 1)) * self.secondsPerReview) / 60.0,
             }
-            for index, (reviews, accum, matureCount) in enumerate(
-                zip(totalCardsPerDay, accumulate(totalCardsPerDay), accumulate(matureDeltas))
+            for index, (reviews, accum, matureCount, newCardsAdded, accumNewCards) in enumerate(
+                zip(
+                    totalCardsPerDay,
+                    accumulate(totalCardsPerDay),
+                    accumulate(matureDeltas),
+                    newCardsPerDayCount,
+                    accumulate(newCardsPerDayCount),
+                )
             )
         ]  # Returns the number of reviews for each day

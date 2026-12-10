@@ -38,9 +38,20 @@ class GraphWebView(AnkiWebView):
     def __init__(self, mw, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._mw = mw
+        self._page_loaded = False
+        self._pending_scripts: List[str] = []
+        self.loadFinished.connect(self._on_load_finished)
         # prevent UI focus stealing:
         self.setEnabled(False)
         self._load()
+
+    def _on_load_finished(self, ok: bool):
+        self._page_loaded = True
+        if ok and self._pending_scripts:
+            scripts = self._pending_scripts
+            self._pending_scripts = []
+            for script in scripts:
+                self._runJavascript(script)
 
     def _load(self):
         base_url = QUrl(
@@ -73,6 +84,9 @@ class GraphWebView(AnkiWebView):
         self._runJavascript("clearLastDataset()")
 
     def _runJavascript(self, script: str):
+        if not self._page_loaded:
+            self._pending_scripts.append(script)
+            return
         # workaround for widget focus stealing issues
         self.setEnabled(False)
         self.evalWithCallback(script, self.__onJavascriptEvaluated)
