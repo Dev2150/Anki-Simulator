@@ -67,6 +67,24 @@ function initializeChart(isNightMode = false) {
                     (100 * dayData.matureCount) / dayData.totalNumberOfCards
                   )
                 : 0;
+            var establishedCount =
+              dayData.establishedCount !== undefined
+                ? dayData.establishedCount
+                : 0;
+            var establishedPct =
+              dayData.totalNumberOfCards > 0
+                ? Math.round(
+                    (100 * establishedCount) / dayData.totalNumberOfCards
+                  )
+                : 0;
+            var masteredCount =
+              dayData.masteredCount !== undefined ? dayData.masteredCount : 0;
+            var masteredPct =
+              dayData.totalNumberOfCards > 0
+                ? Math.round(
+                    (100 * masteredCount) / dayData.totalNumberOfCards
+                  )
+                : 0;
             var newCardsAdded =
               dayData.newCardsAdded !== undefined ? dayData.newCardsAdded : 0;
             var accumulateNewCards =
@@ -99,6 +117,20 @@ function initializeChart(isNightMode = false) {
                 dayData.totalNumberOfCards +
                 " (" +
                 maturePct +
+                "%)" +
+                "\nEstablished cards (interval>85d): " +
+                establishedCount +
+                "/" +
+                dayData.totalNumberOfCards +
+                " (" +
+                establishedPct +
+                "%)" +
+                "\nMastered cards (interval>365d): " +
+                masteredCount +
+                "/" +
+                dayData.totalNumberOfCards +
+                " (" +
+                masteredPct +
                 "%)"
               );
             }
@@ -121,6 +153,20 @@ function initializeChart(isNightMode = false) {
               dayData.totalNumberOfCards +
               " (" +
               maturePct +
+              "%)" +
+              "\nEstablished cards (interval > 85d): " +
+              establishedCount +
+              "/" +
+              dayData.totalNumberOfCards +
+              " (" +
+              establishedPct +
+              "%)" +
+              "\nMastered cards (interval > 365d): " +
+              masteredCount +
+              "/" +
+              dayData.totalNumberOfCards +
+              " (" +
+              masteredPct +
               "%)"
             );
           }

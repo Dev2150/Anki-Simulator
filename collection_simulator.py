@@ -97,6 +97,8 @@ class CollectionSimulator:
             dateArray.append([])
         newCards = []
         numberOfMatureCards = 0
+        numberOfEstablishedCards = 0
+        numberOfMasteredCards = 0
         cids = self._mw.col.decks.cids(did, True)
         totalNumberOfCards = len(cids)
         for cid in cids:
@@ -141,6 +143,10 @@ class CollectionSimulator:
                 # Young/mature card
                 if card.ivl >= 21:
                     numberOfMatureCards += 1
+                if card.ivl > 85:
+                    numberOfEstablishedCards += 1
+                if card.ivl > 365:
+                    numberOfMasteredCards += 1
                 if card.queue == -1:
                     # Card is suspended, so we will skip this card.
                     continue
@@ -211,7 +217,13 @@ class CollectionSimulator:
                 if dayToAddNewCardsTo < days_to_simulate:
                     dateArray[dayToAddNewCardsTo].append(card)
 
-        return (dateArray, totalNumberOfCards, numberOfMatureCards)
+        return (
+            dateArray,
+            totalNumberOfCards,
+            numberOfMatureCards,
+            numberOfEstablishedCards,
+            numberOfMasteredCards,
+        )
 
     @staticmethod
     def generate_for_new_count(

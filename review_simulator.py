@@ -66,6 +66,8 @@ class ReviewSimulator:
         total_number_of_cards: int,
         current_number_mature_cards: int,
         seconds_per_review: float = 10.0,
+        current_number_established_cards: int = 0,
+        current_number_mastered_cards: int = 0,
     ):
         self.dateArray: DATE_ARRAY_TYPE = date_array
         self.daysToSimulate: int = days_to_simulate
@@ -91,6 +93,8 @@ class ReviewSimulator:
         self.totalNumberOfCards: int = total_number_of_cards
         self.currentNumberMatureCards: int = current_number_mature_cards
         self.secondsPerReview: float = seconds_per_review
+        self.currentNumberEstablishedCards: int = current_number_established_cards
+        self.currentNumberMasteredCards: int = current_number_mastered_cards
 
     def reviewAnswer(self, state: CARD_STATES_TYPE, step: int) -> REVIEW_ANSWER:
         roll = randint(1, 100)
@@ -148,12 +152,12 @@ class ReviewSimulator:
         # This function is blank for now, but can be used to apply additional review schedules (load balancer, free weekend, etc)
         return ideal_interval
 
-
-
     def simulate(self, controller=None) -> Dict[str, Union[str, int, float]]:
         dayIndex = 0
 
         matureDeltas: List[int] = []
+        establishedDeltas: List[int] = []
+        masteredDeltas: List[int] = []
         newCardsPerDayCount: List[int] = []
 
         while dayIndex < len(self.dateArray):
@@ -168,6 +172,8 @@ class ReviewSimulator:
             # the current day:
             removeList = []
             matureDeltas.append(0)
+            establishedDeltas.append(0)
+            masteredDeltas.append(0)
             newCardsPerDayCount.append(0)
 
             while reviewNumber < len(self.dateArray[dayIndex]):
@@ -176,6 +182,7 @@ class ReviewSimulator:
 
                 card = self.dateArray[dayIndex][reviewNumber]
                 original_state = card.state
+                original_ivl = card.ivl
 
                 # Postpone reviews > max reviews per day to the next day:
                 if (
@@ -356,6 +363,20 @@ class ReviewSimulator:
                 elif original_state == CARD_STATE_MATURE and card.state != CARD_STATE_MATURE:
                     matureDeltas[dayIndex] -= 1
 
+                was_established = original_state == CARD_STATE_MATURE and original_ivl > 85
+                is_established = card.state == CARD_STATE_MATURE and card.ivl > 85
+                if not was_established and is_established:
+                    establishedDeltas[dayIndex] += 1
+                elif was_established and not is_established:
+                    establishedDeltas[dayIndex] -= 1
+
+                was_mastered = original_state == CARD_STATE_MATURE and original_ivl > 365
+                is_mastered = card.state == CARD_STATE_MATURE and card.ivl > 365
+                if not was_mastered and is_mastered:
+                    masteredDeltas[dayIndex] += 1
+                elif was_mastered and not is_mastered:
+                    masteredDeltas[dayIndex] -= 1
+
                 if (
                     daysToAdd is not None
                     and (dayIndex + daysToAdd) < self.daysToSimulate
@@ -374,6 +395,8 @@ class ReviewSimulator:
 
         totalCardsPerDay = [len(day) for day in self.dateArray]
         matureDeltas[0] += self.currentNumberMatureCards
+        establishedDeltas[0] += self.currentNumberEstablishedCards
+        masteredDeltas[0] += self.currentNumberMasteredCards
         return [
             {
                 "x": (today + timedelta(days=index)).isoformat(),
@@ -383,17 +406,29 @@ class ReviewSimulator:
                 "average": accum / (index + 1),
                 "totalNumberOfCards": self.totalNumberOfCards,
                 "matureCount": matureCount,
+                "establishedCount": establishedCount,
+                "masteredCount": masteredCount,
                 "newCardsAdded": newCardsAdded,
                 "accumulateNewCards": accumNewCards,
                 "timeMinutes": (reviews * self.secondsPerReview) / 60.0,
                 "accumulateTimeMinutes": (accum * self.secondsPerReview) / 60.0,
                 "averageTimeMinutes": ((accum / (index + 1)) * self.secondsPerReview) / 60.0,
             }
-            for index, (reviews, accum, matureCount, newCardsAdded, accumNewCards) in enumerate(
+            for index, (
+                reviews,
+                accum,
+                matureCount,
+                establishedCount,
+                masteredCount,
+                newCardsAdded,
+                accumNewCards,
+            ) in enumerate(
                 zip(
                     totalCardsPerDay,
                     accumulate(totalCardsPerDay),
                     accumulate(matureDeltas),
+                    accumulate(establishedDeltas),
+                    accumulate(masteredDeltas),
                     newCardsPerDayCount,
                     accumulate(newCardsPerDayCount),
                 )
