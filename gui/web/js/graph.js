@@ -29,14 +29,7 @@ function formatMinutes(minutes) {
   let totalRoundedMinutes = Math.round(minutes);
   let hours = Math.floor(totalRoundedMinutes / 60);
   let mins = totalRoundedMinutes % 60;
-  return (
-    hours +
-    "h " +
-    mins +
-    "m (" +
-    Math.round(minutes * 10) / 10 +
-    " min)"
-  );
+  return (hours + "h " + mins + "m");
 }
 
 function initializeChart(isNightMode = false) {
@@ -62,19 +55,7 @@ function initializeChart(isNightMode = false) {
         callbacks: {
           label: function(tooltipItem, data) {
             var dataset = data.datasets[tooltipItem.datasetIndex];
-            var datasetLabel = dataset.label || "";
-            var dayData = dataset.data[tooltipItem.index];
-            var prefix = datasetLabel ? datasetLabel + ": " : "";
-            if (showExpectedTime) {
-              return (
-                prefix +
-                formatMinutes(dayData.timeMinutes) +
-                " (" +
-                dayData.count +
-                " repetitions)"
-              );
-            }
-            return prefix + dayData.count;
+            return dataset.label || "";
           },
           afterLabel: function(tooltipItem, data) {
             var datasetData = data.datasets[tooltipItem.datasetIndex].data;
@@ -96,15 +77,22 @@ function initializeChart(isNightMode = false) {
               return (
                 "Day: " +
                 dayData.dayNumber +
-                "\nTotal time expected so far: " +
-                formatMinutes(dayData.accumulateTimeMinutes) +
-                "\nAverage time/day expected so far: " +
-                formatMinutes(dayData.averageTimeMinutes) +
-                "\nΣ repetitions so far: " +
+                "\nRepetitions: " +
+                dayData.count +
+                " (" +
                 dayData.accumulate +
+                " so far)" +
+                "\nExpected time: " +
+                formatMinutes(dayData.timeMinutes) +
+                " (" +
+                formatMinutes(dayData.accumulateTimeMinutes) +
+                " so far)\nAverage time/day expected so far: " +
+                formatMinutes(dayData.averageTimeMinutes) +
                 "\nNew cards added: " +
                 newCardsAdded +
-                " (" + accumulateNewCards +  " so far)" +
+                " (" +
+                accumulateNewCards +
+                " so far)" +
                 "\nMature cards (interval>21d): " +
                 dayData.matureCount +
                 "/" +
@@ -117,15 +105,16 @@ function initializeChart(isNightMode = false) {
             return (
               "Day: " +
               dayData.dayNumber +
-              "\nTotal repetitions so far: " +
+              "\nRepetitions: " +
+              dayData.count +
+                " (" +
               dayData.accumulate +
-              "\nAverage repetitions so far: " +
-              Math.round(dayData.average) +
-              "\nNew cards added: " +
+                " so far)" +
+                "\nNew cards added: " +
               newCardsAdded +
-              " (Total so far: " +
+                " (" +
               accumulateNewCards +
-              ")" +
+                " so far)" +
               "\nMature cards (interval > 21d): " +
               dayData.matureCount +
               "/" +
