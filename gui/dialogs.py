@@ -17,34 +17,34 @@
 # along with this program.  If not, see https://www.gnu.org/licenses/.
 
 import gc
-import time
 import math
-
+import time
 from typing import TYPE_CHECKING, Dict, List, Optional, Type, Union
 
+import aqt
 from aqt.qt import (
-    QEventLoop,
-    QSize,
-    QThread,
-    QTimer,
-    pyqtSignal,
-    pyqtSlot,
-    Qt,
     QApplication,
     QCheckBox,
     QDialog,
-    QDoubleSpinBox,
-    QProgressDialog,
     QDialogButtonBox,
-    QVBoxLayout,
+    QDoubleSpinBox,
+    QEventLoop,
     QLabel,
+    QProgressDialog,
+    QSize,
+    QThread,
+    QTimer,
+    QVBoxLayout,
+    Qt,
+    pyqtSignal,
+    pyqtSlot,
 )
-import aqt
-from aqt.utils import restoreGeom, saveGeom, showInfo, tooltip, openLink
+from aqt.utils import restoreGeom, saveGeom, showInfo, tooltip
 
 if TYPE_CHECKING:
     from aqt.main import AnkiQt
 
+from .. import fsrs_simulator
 from .._version import __version__
 from ..collection_simulator import CollectionSimulator
 from ..review_simulator import ReviewSimulator
@@ -68,11 +68,12 @@ def listToUser(l):
 
 
 def isFloat(value):
-  try:
-    float(value)
-    return True
-  except ValueError:
-    return False
+    try:
+        float(value)
+        return True
+    except ValueError:
+        return False
+
 
 def stepsAreValid(steps: List[str]):
     for step in steps:
@@ -106,8 +107,10 @@ class SimulatorDialog(QDialog):
         self._collection_simulator = collection_simulator
         self.dialog = anki_simulator_dialog.Ui_simulator_dialog()
         self.dialog.setupUi(self)
+        self.dialog.maximumIntervalSpinbox.setMaximum(36500)
         self._setupHooks()
         self.setupGraph()
+        self.setupFsrsControls()
         self.setupTimeControls()
         self.deckChooser = aqt.deckchooser.DeckChooser(self.mw, self.dialog.deckChooser)
         if deck_id is not None:
@@ -151,6 +154,65 @@ class SimulatorDialog(QDialog):
         self._thread = None
         self._progress = None
         self._initial_simulation_started = False
+        self._closed = False
+
+    def setupFsrsControls(self):
+        self.useFsrsCheckbox = QCheckBox("Use FSRS (Native)", self.dialog.form)
+        self.useFsrsCheckbox.setToolTip(
+            "Use Anki's native Rust FSRS simulator and Desired retention instead of SM-2."
+        )
+        self.desiredRetentionLabel = QLabel("Desired retention", self.dialog.form)
+        self.desiredRetentionSpinbox = QDoubleSpinBox(self.dialog.form)
+        self.desiredRetentionSpinbox.setDecimals(2)
+        self.desiredRetentionSpinbox.setRange(70.0, 99.0)
+        self.desiredRetentionSpinbox.setSingleStep(0.5)
+        self.desiredRetentionSpinbox.setSuffix("%")
+        self.desiredRetentionSpinbox.setValue(90.0)
+        self.desiredRetentionSpinbox.setMaximumWidth(95)
+
+        self.dialog.gridLayout.addWidget(self.useFsrsCheckbox, 0, 2, 1, 2)
+        self.dialog.gridLayout.addWidget(self.desiredRetentionLabel, 6, 0, 1, 1)
+        self.dialog.gridLayout.addWidget(self.desiredRetentionSpinbox, 6, 1, 1, 1)
+
+        if not fsrs_simulator.is_fsrs_supported(self.mw):
+            self.useFsrsCheckbox.setChecked(False)
+            self.useFsrsCheckbox.setEnabled(False)
+            self.useFsrsCheckbox.setToolTip(
+                "Native FSRS simulator is not available in this Anki version."
+            )
+
+        self.useFsrsCheckbox.toggled.connect(self._update_mode_ui)
+        self._update_mode_ui()
+
+    def _update_mode_ui(self):
+        is_fsrs = (
+            self.useFsrsCheckbox.isChecked()
+            and fsrs_simulator.is_fsrs_supported(self.mw)
+        )
+
+        self.desiredRetentionLabel.setEnabled(is_fsrs)
+        self.desiredRetentionSpinbox.setEnabled(is_fsrs)
+
+        sm2_only_widgets = (
+            self.dialog.startingEaseLabel,
+            self.dialog.startingEaseSpinBox,
+            self.dialog.intervalModifierLabel,
+            self.dialog.intervalModifierSpinbox,
+            self.dialog.graduatingIntervalLabel,
+            self.dialog.graduatingIntervalSpinbox,
+            self.dialog.newLapseIntervalLabel,
+            self.dialog.newLapseIntervalSpinbox,
+            self.dialog.percentCorrectLearningLabel,
+            self.dialog.percentCorrectLearningTextfield,
+            self.dialog.percentCorrectLapseLabel,
+            self.dialog.percentCorrectLapseTextfield,
+            self.dialog.percentCorrectYoungLabel,
+            self.dialog.percentCorrectYoungSpinbox,
+            self.dialog.percentCorrectMatureLabel,
+            self.dialog.percentCorrectMatureSpinbox,
+        )
+        for widget in sm2_only_widgets:
+            widget.setEnabled(not is_fsrs)
 
     def _setupHooks(self):
         from aqt.gui_hooks import profile_will_close
@@ -160,13 +222,17 @@ class SimulatorDialog(QDialog):
     def _tearDownHooks(self):
         from aqt.gui_hooks import profile_will_close
 
-        profile_will_close.remove(self.close)
+        try:
+            profile_will_close.remove(self.close)
+        except ValueError:
+            pass
 
     def showManual(self):
         manual = ManualDialog(self)
         manual.exec()
 
     def _onClose(self):
+        self._closed = True
         saveGeom(self, "simulatorDialog")
         self._tearDownHooks()
 
@@ -194,12 +260,26 @@ class SimulatorDialog(QDialog):
         intervalModifier = conf["rev"]["ivlFct"] * 100
         maxRevPerDay = conf["rev"]["perDay"]
         learningSteps = conf["new"]["delays"]
-        numberOfLearningSteps = len(learningSteps)
         lapseSteps = conf["lapse"]["delays"]
-        numberOfLapseSteps = len(lapseSteps)
         graduatingInterval = conf["new"]["ints"][0]
         newLapseInterval = conf["lapse"]["mult"] * 100
         maxInterval = conf["rev"]["maxIvl"]
+
+        fsrs_state = None
+        try:
+            fsrs_state = fsrs_simulator.load_fsrs_deck_state(self.mw, deckID)
+        except Exception:
+            fsrs_state = None
+
+        if fsrs_state is not None:
+            self.useFsrsCheckbox.setChecked(fsrs_state["fsrs_enabled"])
+            self.desiredRetentionSpinbox.setValue(fsrs_state["desired_retention"])
+            if fsrs_state["fsrs_enabled"]:
+                numberOfNewCardsPerDay = fsrs_state["new_per_day"]
+                maxRevPerDay = fsrs_state["reviews_per_day"]
+                maxInterval = fsrs_state["max_interval"]
+        elif fsrs_simulator.is_fsrs_supported(self.mw):
+            self.useFsrsCheckbox.setChecked(False)
 
         self.dialog.newCardsPerDaySpinbox.setProperty("value", numberOfNewCardsPerDay)
         self.dialog.startingEaseSpinBox.setProperty("value", startingEase)
@@ -209,7 +289,10 @@ class SimulatorDialog(QDialog):
         self.dialog.lapseStepsTextfield.setText(listToUser(lapseSteps))
         self.dialog.graduatingIntervalSpinbox.setProperty("value", graduatingInterval)
         self.dialog.newLapseIntervalSpinbox.setProperty("value", newLapseInterval)
-        self.dialog.maximumIntervalSpinbox.setProperty("value", maxInterval)
+        self.dialog.maximumIntervalSpinbox.setProperty(
+            "value", min(maxInterval, self.dialog.maximumIntervalSpinbox.maximum())
+        )
+        self._update_mode_ui()
 
         # Collecting deck stats
         deckChildren = [
@@ -438,8 +521,8 @@ class SimulatorDialog(QDialog):
                 if typeTimeTotals[t][1] > 0
             ]
             timeToolTip = (
-                    f"Average review time: {avgSeconds:.1f} s ({totalTimeCountAll} reviews)"
-                    + ("\n" + "\n".join(breakdown) if breakdown else "")
+                f"Average review time: {avgSeconds:.1f} s ({totalTimeCountAll} reviews)"
+                + ("\n" + "\n".join(breakdown) if breakdown else "")
             )
         else:
             avgSeconds = 10.0
@@ -470,7 +553,8 @@ class SimulatorDialog(QDialog):
         else:
             self.dialog.percentCorrectYoungSpinbox.setToolTip(
                 "Not enough data to accurately estimate retention rate ({}/{})".format(
-                    round(youngCardsIncluded), youngCardsTotal,
+                    round(youngCardsIncluded),
+                    youngCardsTotal,
                 )
             )
 
@@ -499,11 +583,132 @@ class SimulatorDialog(QDialog):
         else:
             self.dialog.percentCorrectMatureSpinbox.setToolTip(
                 "Not enough data to accurately estimate retention rate ({}/{})".format(
-                    round(matureCardsIncluded), matureCardsTotal,
+                    round(matureCardsIncluded),
+                    matureCardsTotal,
                 )
             )
 
     def simulate(self):
+        if (
+            self.useFsrsCheckbox.isChecked()
+            and fsrs_simulator.is_fsrs_supported(self.mw)
+        ):
+            self._simulate_fsrs()
+        else:
+            self._simulate_sm2()
+
+    def _simulate_fsrs(self):
+        daysToSimulate = int(self.dialog.daysToSimulateSpinbox.value())
+        newCardsPerDay = int(self.dialog.newCardsPerDaySpinbox.value())
+        maxReviewsPerDay = int(self.dialog.maximumReviewsPerDaySpinbox.value())
+        maxInterval = int(self.dialog.maximumIntervalSpinbox.value())
+        desiredRetentionPct = float(self.desiredRetentionSpinbox.value())
+        secondsPerReview = float(self.avgTimePerReviewSpinbox.value())
+
+        learningRaw = self.dialog.learningStepsTextfield.text().split()
+        for step in learningRaw:
+            if not isFloat(step):
+                showInfo("Please correctly enter 'Learning steps' (e.g. '30 1440')")
+                self.dialog.learningStepsTextfield.setFocus()
+                return
+        lapseRaw = self.dialog.lapseStepsTextfield.text().split()
+        for step in lapseRaw:
+            if not isFloat(step):
+                showInfo("Please correctly enter 'Lapse steps' (e.g. '30 1440')")
+                self.dialog.lapseStepsTextfield.setFocus()
+                return
+
+        shouldUseActualCards = self.dialog.useActualCardsCheckbox.isChecked()
+        shouldGenerateAdditionalCards = (
+            self.dialog.simulateAdditionalNewCardsCheckbox.isChecked()
+        )
+        newCardsToGenerate = (
+            int(self.dialog.mockedNewCardsSpinbox.value())
+            if shouldGenerateAdditionalCards
+            else 0
+        )
+        includeOverdueCards = self.dialog.includeOverdueCardsCheckbox.isChecked()
+        includeSuspendedNewCards = (
+            self.dialog.includeSuspendedNewCardsCheckbox.isChecked()
+        )
+
+        deck_id = self.deckChooser.selectedId()
+        deck = self.mw.col.decks.get(deck_id)
+        if not deck:
+            showInfo("Could not locate the selected deck.")
+            return
+
+        try:
+            state = fsrs_simulator.load_fsrs_deck_state(self.mw, deck_id)
+            if state is None:
+                showInfo("Could not load FSRS deck configuration.")
+                return
+            state["learning_step_count"] = len(learningRaw)
+            state["relearning_step_count"] = len(lapseRaw)
+
+            search = fsrs_simulator.build_deck_search(
+                self.mw,
+                deck_id,
+                shouldUseActualCards,
+                includeSuspendedNewCards,
+                includeOverdueCards,
+            )
+            if shouldUseActualCards:
+                totalNumberOfCards = (
+                    len(self.mw.col.find_cards(search)) + newCardsToGenerate
+                )
+            else:
+                totalNumberOfCards = newCardsToGenerate
+
+            raw_request = fsrs_simulator.build_fsrs_request_bytes(
+                state=state,
+                search=search,
+                days_to_simulate=daysToSimulate,
+                desired_retention_pct=desiredRetentionPct,
+                new_limit=newCardsPerDay,
+                review_limit=maxReviewsPerDay,
+                max_interval=maxInterval,
+                additional_new_cards=newCardsToGenerate,
+            )
+        except Exception as exc:
+            showInfo(f"Could not prepare FSRS simulation:\n\n{exc}")
+            return
+
+        self.dialog.simulateButton.setEnabled(False)
+        self.dialog.simulateButton.setText("Simulating...")
+        deck_name = str(deck["name"])
+
+        def task():
+            return fsrs_simulator.run_fsrs_simulation_raw(self.mw, raw_request)
+
+        def done(future):
+            if self._closed:
+                return
+            try:
+                self.dialog.simulateButton.setEnabled(True)
+                self.dialog.simulateButton.setText("Simulate")
+                response = future.result()
+            except RuntimeError:
+                return
+            except Exception as exc:
+                showInfo(f"Native FSRS simulation failed:\n\n{exc}")
+                return
+
+            chart_data = fsrs_simulator.format_fsrs_response(
+                response=response,
+                days_to_simulate=daysToSimulate,
+                total_number_of_cards=totalNumberOfCards,
+                seconds_per_review=secondsPerReview,
+            )
+            self._finish_simulation_dataset(
+                chart_data,
+                fsrs_retention=desiredRetentionPct,
+                deck_name=deck_name,
+            )
+
+        self.mw.taskman.run_in_background(task, done)
+
+    def _simulate_sm2(self):
         daysToSimulate = int(self.dialog.daysToSimulateSpinbox.value())
         startingEase = int(self.dialog.startingEaseSpinBox.value())
         newCardsPerDay = int(self.dialog.newCardsPerDaySpinbox.value())
@@ -575,7 +780,13 @@ class SimulatorDialog(QDialog):
             )
             # returns an array of days, each day is another array that contains all
             # the cards for that day:
-            dateArray, totalNumberOfCards, numberOfMatureCards = collection_simulator.generate_for_deck(
+            (
+                dateArray,
+                totalNumberOfCards,
+                numberOfMatureCards,
+                numberOfEstablishedCards,
+                numberOfMasteredCards,
+            ) = collection_simulator.generate_for_deck(
                 self.deckChooser.selectedId(),
                 daysToSimulate,
                 int(self.dialog.newCardsPerDaySpinbox.value()),
@@ -593,6 +804,8 @@ class SimulatorDialog(QDialog):
             )
             totalNumberOfCards = newCardsToGenerate
             numberOfMatureCards = 0
+            numberOfEstablishedCards = 0
+            numberOfMasteredCards = 0
         else:
             raise NotImplementedError
 
@@ -619,6 +832,8 @@ class SimulatorDialog(QDialog):
             totalNumberOfCards,
             numberOfMatureCards,
             secondsPerReview,
+            numberOfEstablishedCards,
+            numberOfMasteredCards,
         )
 
         thread = SimulatorThread(sim, parent=self)
@@ -638,19 +853,25 @@ class SimulatorDialog(QDialog):
 
     def _on_simulation_done(self, data: List[Dict[str, Union[str, int, float]]]):
         self.__gc_qobjects()
-
-        self.numberOfSimulations += 1
         deck = self.mw.col.decks.get(self.deckChooser.selectedId())
+        deck_name = deck["name"] if deck else ""
+        self._finish_simulation_dataset(data, fsrs_retention=None, deck_name=deck_name)
 
-        # total_cards = sum(day["y"] for day in data)
+    def _finish_simulation_dataset(
+        self,
+        data: List[Dict[str, Union[str, int, float, bool]]],
+        fsrs_retention: Optional[float],
+        deck_name: str,
+    ):
+        self.numberOfSimulations += 1
+
+        title_prefix = self.dialog.simulationTitleTextfield.text()
+        mode_tag = f" [FSRS {fsrs_retention:g}%]" if fsrs_retention is not None else ""
+
         if self.dialog.useActualCardsCheckbox.isChecked():
-            simulationTitle = "{} ({})".format(
-                self.dialog.simulationTitleTextfield.text(), deck["name"]
-            )
+            simulationTitle = f"{title_prefix}{mode_tag} ({deck_name})"
         else:
-            simulationTitle = "{} repetitions".format(
-                self.dialog.simulationTitleTextfield.text()
-            )
+            simulationTitle = f"{title_prefix}{mode_tag} repetitions"
 
         self.dialog.simulationGraph.addDataSet(
             simulationTitle,
@@ -668,7 +889,9 @@ class SimulatorDialog(QDialog):
 
         if self._progress:
             # seems to be necessary to prevent progress dialog from being stuck:
-            QApplication.instance().processEvents(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
+            QApplication.instance().processEvents(
+                QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents
+            )
             self._progress.cancel()
         tooltip("Canceled", parent=self)
 
@@ -695,7 +918,10 @@ class SimulatorDialog(QDialog):
 
     def clear_all_simulation(self):
         modifiers = QApplication.keyboardModifiers()
-        if modifiers == Qt.KeyboardModifier.ShiftModifier or ConfirmClearAllDialog(self).exec():
+        if (
+            modifiers == Qt.KeyboardModifier.ShiftModifier
+            or ConfirmClearAllDialog(self).exec()
+        ):
             while self.numberOfSimulations > 0:
                 self.dialog.simulationGraph.clearLastDataset()
                 self.numberOfSimulations -= 1
@@ -829,7 +1055,9 @@ class ConfirmClearAllDialog(QDialog):
         self.buttonBox.rejected.connect(self.reject)
 
         layout = QVBoxLayout()
-        layout.addWidget(QLabel("Clear all simulations?<br>Tip: Hold shift to skip confirmation"))
+        layout.addWidget(
+            QLabel("Clear all simulations?<br>Tip: Hold shift to skip confirmation")
+        )
         layout.addWidget(self.buttonBox)
         self.setLayout(layout)
 

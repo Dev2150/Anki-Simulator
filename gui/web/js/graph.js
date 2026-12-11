@@ -61,6 +61,82 @@ function initializeChart(isNightMode = false) {
             var datasetData = data.datasets[tooltipItem.datasetIndex].data;
             var dayIndex = tooltipItem.index;
             var dayData = datasetData[dayIndex];
+            var newCardsAdded =
+              dayData.newCardsAdded !== undefined ? dayData.newCardsAdded : 0;
+            var accumulateNewCards =
+              dayData.accumulateNewCards !== undefined
+                ? dayData.accumulateNewCards
+                : 0;
+
+            if (dayData.isFsrs) {
+              var reviewCount =
+                dayData.reviewCount !== undefined ? dayData.reviewCount : 0;
+              var memorizedCount =
+                dayData.memorizedCount !== undefined
+                  ? dayData.memorizedCount
+                  : 0;
+              var memorizedPct =
+                dayData.totalNumberOfCards > 0
+                  ? Math.round(
+                      (100 * memorizedCount) / dayData.totalNumberOfCards
+                    )
+                  : 0;
+              if (showExpectedTime) {
+                return (
+                  "Day: " +
+                  dayData.dayNumber +
+                  "\nRepetitions: " +
+                  dayData.count +
+                  " (" +
+                  dayData.accumulate +
+                  " so far)" +
+                  "\n  Reviews: " +
+                  reviewCount +
+                  " | New: " +
+                  newCardsAdded +
+                  " (" +
+                  accumulateNewCards +
+                  " new so far)" +
+                  "\nExpected time: " +
+                  formatMinutes(dayData.timeMinutes) +
+                  " (" +
+                  formatMinutes(dayData.accumulateTimeMinutes) +
+                  " so far)\nAverage time/day expected so far: " +
+                  formatMinutes(dayData.averageTimeMinutes) +
+                  "\nMemorized (FSRS est.): " +
+                  memorizedCount +
+                  "/" +
+                  dayData.totalNumberOfCards +
+                  " (" +
+                  memorizedPct +
+                  "%)"
+                );
+              }
+              return (
+                "Day: " +
+                dayData.dayNumber +
+                "\nRepetitions: " +
+                dayData.count +
+                " (" +
+                dayData.accumulate +
+                " so far)" +
+                "\n  Reviews: " +
+                reviewCount +
+                " | New: " +
+                newCardsAdded +
+                " (" +
+                accumulateNewCards +
+                " new so far)" +
+                "\nMemorized (FSRS est.): " +
+                memorizedCount +
+                "/" +
+                dayData.totalNumberOfCards +
+                " (" +
+                memorizedPct +
+                "%)"
+              );
+            }
+
             var maturePct =
               dayData.totalNumberOfCards > 0
                 ? Math.round(
